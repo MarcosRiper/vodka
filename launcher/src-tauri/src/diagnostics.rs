@@ -13,7 +13,7 @@ use serde::Serialize;
 use std::{
     collections::VecDeque,
     fmt::Write,
-    fs::{self, File},
+    fs::File,
     io::{Read, Seek, SeekFrom},
     path::Path,
 };
@@ -148,17 +148,36 @@ fn append_bounded_lines<'a>(
     }
 }
 
+fn open_regular_tail_source(path: &Path) -> Option<(File, u64)> {
+    #[cfg(unix)]
+    let (file, meta) = {
+        use rustix::fs::{Mode, OFlags, open};
+        let fd = open(
+            path,
+            OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK,
+            Mode::empty(),
+        )
+        .ok()?;
+        let file = File::from(fd);
+        let meta = file.metadata().ok()?;
+        (file, meta)
+    };
+    #[cfg(not(unix))]
+    let (file, meta) = {
+        let meta = std::fs::symlink_metadata(path).ok()?;
+        if !meta.file_type().is_file() {
+            return None;
+        }
+        (File::open(path).ok()?, meta)
+    };
+    meta.file_type().is_file().then_some((file, meta.len()))
+}
+
 fn read_plain_tail_lines(path: &Path) -> Vec<String> {
-    let Ok(meta) = fs::symlink_metadata(path) else {
+    let Some((mut file, len)) = open_regular_tail_source(path) else {
         return Vec::new();
     };
-    if !meta.file_type().is_file() {
-        return Vec::new();
-    }
-    let Ok(mut file) = File::open(path) else {
-        return Vec::new();
-    };
-    let start = meta.len().saturating_sub(FILE_TAIL_BYTES);
+    let start = len.saturating_sub(FILE_TAIL_BYTES);
     if start > 0 && file.seek(SeekFrom::Start(start)).is_err() {
         return Vec::new();
     }
@@ -402,7 +421,7 @@ fn report(
             if !lines.is_empty() {
                 append_bounded_lines(
                     &mut text,
-                    "Runtime log (last-run.log)",
+                    "Runtime log (last-run.log; may be from an earlier session)",
                     lines.iter().map(String::as_str),
                     &scrub,
                     count,
@@ -414,7 +433,7 @@ fn report(
             if !lines.is_empty() {
                 append_bounded_lines(
                     &mut text,
-                    "Stall log (stalls.log)",
+                    "Stall log tail (stalls.log; append-only across sessions)",
                     lines.iter().map(String::as_str),
                     &scrub,
                     count.min(10),

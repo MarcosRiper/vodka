@@ -369,9 +369,23 @@ fn report_includes_redacted_stalls_and_linux_runtime_tail_without_following_syml
         10,
         &hardware_fixture(),
     );
-    assert!(with_symlink.contains("Stall log (stalls.log)"));
+    assert!(with_symlink.contains("Stall log tail (stalls.log; append-only across sessions)"));
     assert!(with_symlink.contains("<DATA>"));
     assert!(!with_symlink.contains("secret-should-not-appear"));
+
+    // Large (>32 KiB) file seeks past old prefix, omits oversized lines, and tolerates invalid UTF-8.
+    let mut big = b"OLD_PREFIX_LINE\n".to_vec();
+    big.extend(std::iter::repeat_n(b'a', (FILE_TAIL_BYTES as usize) + 512));
+    big.push(b'\n');
+    big.extend_from_slice(b"valid prefix \xff invalid utf8\n");
+    big.extend(std::iter::repeat_n(b'z', MAX_LINE_BYTES + 128));
+    big.extend_from_slice(b"\nFINAL_TAIL_LINE\n");
+    fs::write(&stall_log, &big).unwrap();
+    let tail = read_plain_tail_lines(&stall_log);
+    assert!(!tail.iter().any(|l| l.contains("OLD_PREFIX_LINE")));
+    assert!(tail.iter().any(|l| l.contains("[oversized line omitted]")));
+    assert!(tail.iter().any(|l| l.contains("valid prefix")));
+    assert_eq!(tail.last().map(String::as_str), Some("FINAL_TAIL_LINE"));
 
     let _ = fs::remove_file(&last_run);
     fs::write(
@@ -390,7 +404,7 @@ fn report_includes_redacted_stalls_and_linux_runtime_tail_without_following_syml
         &hardware_fixture(),
     );
     if cfg!(target_os = "linux") {
-        assert!(text.contains("Runtime log (last-run.log)"));
+        assert!(text.contains("Runtime log (last-run.log; may be from an earlier session)"));
         assert!(text.contains("<CACHE>"));
         assert!(text.contains("CardWait timeout"));
     }
