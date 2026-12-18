@@ -355,7 +355,7 @@ VODKA_RUNNER=proton LARP_LINUX_GPU=nvidia env -u VKD3D_CONFIG -u PROTON_FORCE_NV
     bash "$run" --config
 mapfile -t nv_gpu < "$RECORD.gpu"
 [[ ${nv_gpu[0]} == 1 && ${nv_gpu[1]} == NVIDIA && ${nv_gpu[2]} == NVIDIA ]]
-[[ ${nv_gpu[3]} == 1 && ${nv_gpu[4]} == 1 && ${nv_gpu[5]} == 10737418240 ]]
+[[ ${nv_gpu[3]} == 1 && ${nv_gpu[4]} == unset && ${nv_gpu[5]} == 10737418240 ]]
 [[ ${nv_gpu[6]} == "$LARP_LINUX_CACHE/gl-shader-cache" && -d $LARP_LINUX_CACHE/gl-shader-cache ]]
 [[ ${nv_gpu[9]} == pipeline_library_app_cache ]]
 

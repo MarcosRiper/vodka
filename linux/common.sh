@@ -91,6 +91,7 @@ detect_gpu_vendor() {
             0x1002) has_amd=1 ;;
         esac
     done
+    # Prefer NVIDIA on hybrid systems (e.g. AMD iGPU + discrete RTX dGPU) unless overridden.
     if ((has_nvidia)); then
         printf 'nvidia\n'
     elif ((has_amd)); then
