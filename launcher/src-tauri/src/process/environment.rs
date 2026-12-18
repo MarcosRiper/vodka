@@ -309,21 +309,26 @@ pub(super) fn build(
     } else {
         Values::new()
     };
-    let fg_pinned_off = {
+    let fg_forced_off = {
+        let env_off = ctx
+            .inherited("LARP_FRAME_GENERATION")
+            .and_then(|s| s.to_str())
+            .is_some_and(|v| v.trim().eq_ignore_ascii_case("off"));
         #[cfg(target_os = "linux")]
         {
-            config
-                .linux
-                .pins
-                .get("frame_generation")
-                .is_some_and(|v| v == "off")
+            env_off
+                || config
+                    .linux
+                    .pins
+                    .get("frame_generation")
+                    .is_some_and(|v| v == "off")
         }
         #[cfg(not(target_os = "linux"))]
         {
-            false
+            env_off
         }
     };
-    let xess_fg_mult = if !fg_pinned_off
+    let xess_fg_mult = if !fg_forced_off
         && saved_settings.get("frame_generator").map(String::as_str) == Some("xess")
     {
         match ctx
@@ -343,7 +348,7 @@ pub(super) fn build(
         if kind == Kind::Play {
             child.env("LARP_XESS_FG", mult);
         }
-    } else if !fg_pinned_off {
+    } else if !fg_forced_off {
         match resolve_mfg_unlocker(root, &paths.game_dir, launch, streamline_dir.is_some()) {
             Ok(Some(mfg)) => {
                 child.env("LARP_MFG_UNLOCKER", mfg);
@@ -426,10 +431,7 @@ pub(super) fn build(
     if launch.subrender_workers == 0 {
         child.env_remove("LARP_SUBRENDER_WORKERS");
     } else {
-        child.env(
-            "LARP_SUBRENDER_WORKERS",
-            launch.subrender_workers.to_string(),
-        );
+        child.env("LARP_SUBRENDER_WORKERS", launch.subrender_workers.to_string());
     }
     child
         .env(
@@ -517,10 +519,7 @@ mod sdl_switch_tests {
     #[test]
     fn larp_sdl_triage_switch_passes_through_every_input_mode() {
         const KEY: &str = "LARP_SDL";
-        assert!(
-            !is_managed_larp_env(KEY),
-            "{KEY} must reach the game when set by hand"
-        );
+        assert!(!is_managed_larp_env(KEY), "{KEY} must reach the game when set by hand");
         let temp = tempfile::tempdir().unwrap();
         let root = temp.path().join("launcher");
         let game = temp.path().join("game");
@@ -536,18 +535,12 @@ mod sdl_switch_tests {
             },
             ..Default::default()
         };
-        for mode in [
-            PlayStationInput::Auto,
-            PlayStationInput::Native,
-            PlayStationInput::Sdl,
-        ] {
+        for mode in [PlayStationInput::Auto, PlayStationInput::Native, PlayStationInput::Sdl] {
             config.launch.ds_input = mode;
             for kind in [Kind::Play, Kind::Shaders] {
                 let child = prepare_command(&config, &root, kind).unwrap();
                 assert!(
-                    !child
-                        .get_envs()
-                        .any(|(key, _)| key.eq_ignore_ascii_case(KEY)),
+                    !child.get_envs().any(|(key, _)| key.eq_ignore_ascii_case(KEY)),
                     "{KEY} named by the launch in {mode:?} for {kind:?}"
                 );
             }

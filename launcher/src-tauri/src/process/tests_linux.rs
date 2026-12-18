@@ -352,10 +352,40 @@ fn skips_mfg_unlocker_on_linux_when_frame_generation_is_pinned_off() {
         assert!(!dir.join(MFG_UI_INI).exists());
 
         // When unpinned (Inherit) or explicitly enabled, MFG Unlocker is still wired up.
-        c.linux.pins.insert("frame_generation".into(), "2x".into());
+        c.linux.pins.remove("frame_generation");
         let ctx = LaunchContext::new(&mut c, Kind::Play).unwrap();
         let cmd = planned(&ctx, &c, &dir, Kind::Play, false).unwrap();
         assert!(has_var(&cmd, "LARP_MFG_UNLOCKER"));
         assert!(dir.join(MFG_UI_INI).is_file());
     });
+}
+
+#[test]
+fn skips_mfg_unlocker_when_frame_generation_is_inherited_off() {
+    isolated(
+        |cmd, root| {
+            fake_package(cmd, root);
+            cmd.env("LARP_FRAME_GENERATION", "off");
+        },
+        |root| {
+            let base = root.join(".config/vodka");
+            let mut c = Config::initial(&base);
+            let dir = c.paths.larp_exe.parent().unwrap().to_owned();
+            for (sub, file) in [
+                ("streamline", "sl.interposer.dll"),
+                ("mfg", "MFGUnlocker.dll"),
+            ] {
+                let folder = dir.join(sub);
+                fs::create_dir_all(&folder).unwrap();
+                fs::write(folder.join(file), b"marker").unwrap();
+            }
+            c.paths.game_dir = root.join("日本 '$ test");
+            c.launch.use_mfg_unlocker = true;
+            c.linux.pins.remove("frame_generation");
+            let ctx = LaunchContext::new(&mut c, Kind::Play).unwrap();
+            let cmd = planned(&ctx, &c, &dir, Kind::Play, false).unwrap();
+            assert!(!cmd.get_envs().any(|(k, v)| k == "LARP_MFG_UNLOCKER" && v.is_some()));
+            assert!(!dir.join(MFG_UI_INI).exists());
+        },
+    );
 }
